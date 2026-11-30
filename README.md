@@ -223,7 +223,7 @@ rec = nc.recognize(
 print(rec.data)  # [True, False, False, True, ...], one per tile
 ```
 
-`type="hcaptcha"` takes 1 to 27 tiles and answers one boolean per tile. `type="hcaptcha_area_select"` takes exactly one image and answers the first point to click as `rec.data` (`{"x", "y", "w": 0, "h": 0}`, in percent of the image), with every point in `rec.points` for wordings that need several clicks. Pass `image_examples` when the challenge shows example images, and `host` (the site's bare domain) when you know it.
+`type="hcaptcha"` takes 1 to 27 tiles and answers one boolean per tile. `type="hcaptcha_area_select"` takes exactly one image and answers the first point to click as `rec.data` (`{"x", "y", "w": 0, "h": 0}`, in percent of the image), with every point in `rec.points` for wordings that need several clicks. Pass `image_examples` (the example image or images the challenge shows with the instruction, 1 to 3) when the challenge shows any: a task whose instruction refers to an example cannot be answered without them. Pass `host` (the site's bare domain) when you know it.
 
 You can also send the challenge's tasklist as hCaptcha served it, which covers drag-and-drop too:
 
@@ -239,7 +239,7 @@ rec = nc.recognize(data={
 })
 ```
 
-Here `rec.data` holds pages of 9 booleans for `image_label_binary`, one box per task (or `None`) plus `rec.points` per task for `image_label_area_select`, and per task a list of `{"entity_id", "x", "y", "w", "h"}` drop boxes for `image_drag_drop`. The field names are NopeCHA's recognition shapes, so a NopeCHA recognition integration ports over as is.
+Here `rec.data` holds pages of 9 booleans for `image_label_binary`, one box per task (or `None`) plus `rec.points` per task for `image_label_area_select`, and per task a list of `{"entity_id", "x", "y", "w", "h"}` drop boxes for `image_drag_drop`. The field names are NopeCHA's recognition shapes, so a NopeCHA recognition integration ports over as is. `requester_question_example` holds the example image or images the challenge shows with the instruction, exactly as the challenge supplies them (1 to 3, base64 or hCaptcha URLs). A task whose instruction refers to an example cannot be answered without it.
 
 When no answer is found, or the challenge type is not supported, `recognize()` raises `RecognitionFailedError` and nothing is charged. A call that returns an answer is charged, whether or not the answer works on the challenge.
 
