@@ -120,6 +120,8 @@ def _build_solve_body(
     # user_agent. Optional. Send the user agent of the browser that loaded the page, as is.
     # On most sites it changes nothing; on some it is required for the token to be accepted.
     # If you do not have it, leave the field out.
+    # The solve may present a different browser than the one you send; submit the token
+    # with the user_agent in the response.
     if user_agent is not None:
         body["user_agent"] = user_agent
     if proxy is not None:
@@ -325,7 +327,9 @@ class Solves:
         ``user_agent``. Optional.
         Send the user agent of the browser that loaded the page, as is.
         On most sites it changes nothing; on some it is required for the token to be accepted.
-        If you do not have it, leave the field out."""
+        If you do not have it, leave the field out.
+        The solve may present a different browser than the one you send; submit the token
+        with the ``user_agent`` in the response."""
         body = _build_solve_body(
             type=type,
             sitekey=sitekey,
@@ -802,7 +806,9 @@ class AsyncSolves:
         ``user_agent``. Optional.
         Send the user agent of the browser that loaded the page, as is.
         On most sites it changes nothing; on some it is required for the token to be accepted.
-        If you do not have it, leave the field out."""
+        If you do not have it, leave the field out.
+        The solve may present a different browser than the one you send; submit the token
+        with the ``user_agent`` in the response."""
         body = _build_solve_body(
             type=type,
             sitekey=sitekey,
