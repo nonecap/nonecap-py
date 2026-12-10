@@ -73,6 +73,19 @@ DEFAULT_SOLVE_TIMEOUT = 180.0
 _MAX_WAIT_SECONDS = 90
 """The API caps server-side long-poll at 90 seconds."""
 _POLL_RETRY_DELAY = 1.0
+#: Retries of a recognize call the API answered 503 (a transient miss, nothing charged),
+#: the wait when the 503 named no ``Retry-After``, and the cap on one that did.
+_RECOGNIZE_RETRIES = 2
+_RECOGNIZE_RETRY_DEFAULT = 2.0
+_RECOGNIZE_RETRY_MAX = 10.0
+
+
+def _recognize_retry_wait(exc: APIError, retry: int) -> Optional[float]:
+    """Seconds to wait before retrying a recognize call that raised ``exc``; None raises it."""
+    if retry >= _RECOGNIZE_RETRIES or exc.status != 503:
+        return None
+    named = float(exc.retry_after) if exc.retry_after is not None else _RECOGNIZE_RETRY_DEFAULT
+    return min(named, _RECOGNIZE_RETRY_MAX)
 """Seconds between re-polls after a long-poll GET was lost (reset, timeout, 5xx)."""
 FEEDBACK_BATCH_MAX = 500
 """The API caps one ``POST /v1/feedback`` call at 500 items."""
@@ -726,7 +739,9 @@ class NoneCap(_BaseClient):
 
         Raises :class:`RecognitionFailedError` when no answer was found or the challenge
         type is not supported; nothing is charged then. An answered call is charged in
-        full, whether or not the answer works on the challenge.
+        full, whether or not the answer works on the challenge. A 503 (a transient miss,
+        nothing charged) is retried up to twice after its ``Retry-After`` (at most 10 s),
+        then raised.
 
         >>> rec = nc.recognize(
         ...     type="hcaptcha", task="Please click each image containing a bus",
@@ -744,7 +759,18 @@ class NoneCap(_BaseClient):
             data=data,
             host=host,
         )
-        return Recognition._from_dict(self._request("POST", "/v1/recognize", json=body))
+        retry = 0
+        while True:
+            try:
+                payload = self._request("POST", "/v1/recognize", json=body)
+            except APIError as exc:
+                wait = _recognize_retry_wait(exc, retry)
+                if wait is None:
+                    raise
+                time.sleep(wait)
+                retry += 1
+                continue
+            return Recognition._from_dict(payload)
 
     def report_recognition_outcome(
         self, recognition_id: str, result: RecognitionOutcome
@@ -1229,7 +1255,9 @@ class AsyncNoneCap(_BaseClient):
 
         Raises :class:`RecognitionFailedError` when no answer was found or the challenge
         type is not supported; nothing is charged then. An answered call is charged in
-        full, whether or not the answer works on the challenge.
+        full, whether or not the answer works on the challenge. A 503 (a transient miss,
+        nothing charged) is retried up to twice after its ``Retry-After`` (at most 10 s),
+        then raised.
         """
         body = _build_recognize_body(
             type=type,
@@ -1240,7 +1268,18 @@ class AsyncNoneCap(_BaseClient):
             data=data,
             host=host,
         )
-        return Recognition._from_dict(await self._request("POST", "/v1/recognize", json=body))
+        retry = 0
+        while True:
+            try:
+                payload = await self._request("POST", "/v1/recognize", json=body)
+            except APIError as exc:
+                wait = _recognize_retry_wait(exc, retry)
+                if wait is None:
+                    raise
+                await asyncio.sleep(wait)
+                retry += 1
+                continue
+            return Recognition._from_dict(payload)
 
     async def report_recognition_outcome(
         self, recognition_id: str, result: RecognitionOutcome

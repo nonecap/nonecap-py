@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import base64
-from typing import Any
+from typing import Any, Callable, Optional
 
 import httpx
 import pytest
 
 from nonecap import (
+    APIError,
     AsyncNoneCap,
     ConcurrencyLimitError,
     InsufficientCreditsError,
@@ -276,3 +277,64 @@ class TestAsyncRecognize:
         assert script.requests[0].url.path == "/v1/recognize/outcome"
         assert script.body_of(0) == {"id": SESSION_ID, "result": "solved"}
         assert result.refunded_credits == 0
+
+
+def busy(retry_after: Optional[str] = None) -> Callable[[httpx.Request], httpx.Response]:
+    headers = {"retry-after": retry_after} if retry_after is not None else {}
+    body = error_payload("internal_error", "Recognition is temporarily unavailable.")
+    return lambda _req: httpx.Response(503, json=body, headers=headers)
+
+
+def test_recognize_waits_retry_after_on_a_503_and_retries(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    waits: list[float] = []
+    monkeypatch.setattr("nonecap._client.time.sleep", waits.append)
+    script = Script(busy("2"), (200, recognition_payload()))
+    rec = client_for(script).recognize(type="hcaptcha", task="bus", image_data=[PNG])
+    assert rec.data == [True, False, True]
+    assert waits == [2.0]
+    assert len(script.requests) == 2
+
+
+def test_recognize_caps_the_wait_and_raises_the_503_after_two_retries(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    waits: list[float] = []
+    monkeypatch.setattr("nonecap._client.time.sleep", waits.append)
+    script = Script(busy("120"))
+    with pytest.raises(APIError) as info:
+        client_for(script).recognize(type="hcaptcha", task="bus", image_data=[PNG])
+    assert info.value.status == 503
+    assert not isinstance(info.value, RecognitionFailedError)
+    assert waits == [10.0, 10.0]
+    assert len(script.requests) == 3
+
+
+def test_recognize_does_not_retry_recognition_failed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    waits: list[float] = []
+    monkeypatch.setattr("nonecap._client.time.sleep", waits.append)
+    failed = error_payload("recognition_failed", "This puzzle is not supported yet.")
+    script = Script((422, failed))
+    with pytest.raises(RecognitionFailedError):
+        client_for(script).recognize(type="hcaptcha", task="bus", image_data=[PNG])
+    assert waits == []
+    assert len(script.requests) == 1
+
+
+async def test_async_recognize_retries_a_503_without_retry_after(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    waits: list[float] = []
+
+    async def fake_sleep(seconds: float) -> None:
+        waits.append(seconds)
+
+    monkeypatch.setattr("nonecap._client.asyncio.sleep", fake_sleep)
+    script = Script(busy(), (200, recognition_payload()))
+    nc = async_client_for(script)
+    rec = await nc.recognize(type="hcaptcha", task="bus", image_data=[PNG])
+    assert rec.data == [True, False, True]
+    assert waits == [2.0]
